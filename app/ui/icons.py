@@ -120,6 +120,17 @@ def open_archive_icon() -> QIcon:
     return _build(draw)
 
 
+def network_icon() -> QIcon:
+    def draw(p: QPainter, s: float) -> None:
+        p.setPen(_pen())
+        p.drawEllipse(QRectF(s * 0.14, s * 0.14, s * 0.72, s * 0.72))
+        p.drawLine(QPointF(s * 0.14, s * 0.5), QPointF(s * 0.86, s * 0.5))
+        p.drawArc(QRectF(s * 0.32, s * 0.14, s * 0.36, s * 0.72), 0, 360 * 16)
+        p.drawLine(QPointF(s * 0.5, s * 0.14), QPointF(s * 0.5, s * 0.86))
+
+    return _build(draw)
+
+
 def navigate_icon() -> QIcon:
     def draw(p: QPainter, s: float) -> None:
         p.setPen(_pen())
@@ -208,6 +219,20 @@ def settings_icon() -> QIcon:
             inner = QPointF(c + math.cos(ang) * s * 0.26, c + math.sin(ang) * s * 0.26)
             outer = QPointF(c + math.cos(ang) * s * 0.38, c + math.sin(ang) * s * 0.38)
             p.drawLine(inner, outer)
+
+    return _build(draw)
+
+
+def help_icon() -> QIcon:
+    def draw(p: QPainter, s: float) -> None:
+        p.setPen(_pen())
+        c = s / 2
+        p.drawEllipse(QPointF(c, c), s * 0.38, s * 0.38)
+        font = p.font()
+        font.setPixelSize(int(s * 0.46))
+        font.setBold(True)
+        p.setFont(font)
+        p.drawText(QRectF(0, 0, s, s * 0.94), Qt.AlignmentFlag.AlignCenter, "?")
 
     return _build(draw)
 

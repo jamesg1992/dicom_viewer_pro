@@ -39,6 +39,7 @@ class DicomInstance:
     image_orientation_patient: tuple[float, float, float, float, float, float] | None = None
     zip_source: str | None = None
     zip_entry: str | None = None
+    dicomweb_client: object | None = None  # DicomWebClient, se l'istanza viene da un server DICOMweb
     key: str = field(default="")
 
     def __post_init__(self) -> None:
@@ -46,6 +47,12 @@ class DicomInstance:
             self.key = f"{self.zip_source}!{self.zip_entry}" if self.zip_source else self.path
 
     def open_dataset(self, stop_before_pixels: bool = False) -> pydicom.Dataset:
+        if self.dicomweb_client is not None:
+            # WADO-RS restituisce sempre l'istanza completa: non esiste un "solo header"
+            # analogo a stop_before_pixels per un file locale.
+            return self.dicomweb_client.fetch_instance(
+                self.study_instance_uid, self.series_instance_uid, self.sop_instance_uid
+            )
         if self.zip_source:
             with zipfile.ZipFile(self.zip_source) as zf:
                 data = zf.read(self.zip_entry)

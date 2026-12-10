@@ -148,6 +148,30 @@ class AppSettings:
         self._qs.setValue("ai_model_gemini", value)
 
     @property
+    def language(self) -> str:
+        return str(self._qs.value("language", "it"))
+
+    @language.setter
+    def language(self, value: str) -> None:
+        self._qs.setValue("language", value)
+
+    @property
+    def dicomweb_url(self) -> str:
+        return str(self._qs.value("dicomweb_url", ""))
+
+    @dicomweb_url.setter
+    def dicomweb_url(self, value: str) -> None:
+        self._qs.setValue("dicomweb_url", value)
+
+    @property
+    def dicomweb_username(self) -> str:
+        return str(self._qs.value("dicomweb_username", ""))
+
+    @dicomweb_username.setter
+    def dicomweb_username(self, value: str) -> None:
+        self._qs.setValue("dicomweb_username", value)
+
+    @property
     def recent_folders(self) -> list[str]:
         raw = str(self._qs.value("recent_folders", ""))
         if not raw:

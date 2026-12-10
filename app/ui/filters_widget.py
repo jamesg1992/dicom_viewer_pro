@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from app.core.i18n import tr
+
 
 class FiltersWidget(QWidget):
     filters_changed = Signal(dict)
@@ -21,11 +23,11 @@ class FiltersWidget(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("Cognome o nome")
+        self.name_edit.setPlaceholderText(tr("Cognome o nome"))
         self.id_edit = QLineEdit()
-        self.id_edit.setPlaceholderText("ID paziente")
+        self.id_edit.setPlaceholderText(tr("ID paziente"))
 
-        self.date_enabled = QCheckBox("Filtra per periodo")
+        self.date_enabled = QCheckBox(tr("Filtra per periodo"))
         self.date_from = QDateEdit(calendarPopup=True)
         self.date_to = QDateEdit(calendarPopup=True)
         today = QDate.currentDate()
@@ -35,14 +37,14 @@ class FiltersWidget(QWidget):
         self.date_to.setEnabled(False)
 
         self.modality_combo = QComboBox()
-        self.modality_combo.addItem("Tutte le modalita'", "")
+        self.modality_combo.addItem(tr("Tutte le modalita'"), "")
 
-        self.reset_button = QPushButton("Azzera filtri")
+        self.reset_button = QPushButton(tr("Azzera filtri"))
 
         form = QFormLayout()
-        form.addRow("Paziente", self.name_edit)
-        form.addRow("ID", self.id_edit)
-        form.addRow("Modalita'", self.modality_combo)
+        form.addRow(tr("Paziente"), self.name_edit)
+        form.addRow(tr("ID"), self.id_edit)
+        form.addRow(tr("Modalita'"), self.modality_combo)
 
         date_row = QHBoxLayout()
         date_row.addWidget(self.date_from)

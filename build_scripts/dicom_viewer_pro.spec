@@ -8,7 +8,7 @@ a = Analysis(
     [os.path.join(PROJECT_ROOT, 'run.py')],
     pathex=[PROJECT_ROOT],
     binaries=[],
-    datas=[],
+    datas=[(os.path.join(PROJECT_ROOT, 'app', 'plugins'), 'app/plugins')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

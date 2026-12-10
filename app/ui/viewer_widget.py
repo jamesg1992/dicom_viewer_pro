@@ -8,7 +8,6 @@ import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF, QWheelEvent
 from PySide6.QtWidgets import (
-    QGraphicsEllipseItem,
     QGraphicsLineItem,
     QGraphicsPixmapItem,
     QGraphicsPolygonItem,
@@ -21,7 +20,20 @@ from PySide6.QtWidgets import (
 )
 
 from app.core import image_processing
+from app.core.i18n import tr
 from app.models.measurement import Measurement
+from app.ui.measurement_items import (
+    AnnotationLabelItem,
+    AnnotationMarkerItem,
+    AreaMeasurementItem,
+    DistanceMeasurementItem,
+    MeasurementHandleItem,
+)
+
+_DRAGGABLE_ITEM_TYPES = (
+    MeasurementHandleItem, DistanceMeasurementItem, AreaMeasurementItem,
+    AnnotationMarkerItem, AnnotationLabelItem,
+)
 
 
 class Tool(Enum):
@@ -67,6 +79,8 @@ class ImageViewer(QGraphicsView):
         self._measurement_decimals = 1
         self._invert = False
         self._current_color = DEFAULT_MEASUREMENT_COLOR
+        self._active_filter = None  # FilterPlugin | None
+        self._active_filter_params: dict = {}
 
         self._measurements: list[Measurement] = []
         self._measurement_items: dict[str, list] = {}
@@ -90,7 +104,7 @@ class ImageViewer(QGraphicsView):
         self.overlay_label.hide()
 
         self.placeholder_label = QLabel(
-            "Nessuna immagine\nSeleziona una serie dall'elenco a sinistra", self
+            tr("Nessuna immagine") + "\n" + tr("Seleziona una serie dall'elenco a sinistra"), self
         )
         self.placeholder_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.placeholder_label.setStyleSheet("color: #5a6170; font-size: 12px;")
@@ -114,6 +128,24 @@ class ImageViewer(QGraphicsView):
 
     def is_inverted(self) -> bool:
         return self._invert
+
+    def set_active_filter(self, plugin, params: dict) -> None:
+        self._active_filter = plugin
+        self._active_filter_params = dict(params)
+        if self._array is not None:
+            self._redraw(reset_view=False)
+
+    def clear_active_filter(self) -> None:
+        self._active_filter = None
+        self._active_filter_params = {}
+        if self._array is not None:
+            self._redraw(reset_view=False)
+
+    def active_filter(self):
+        return self._active_filter
+
+    def active_filter_params(self) -> dict:
+        return dict(self._active_filter_params)
 
     def fit_to_window(self) -> None:
         if self._array is not None:
@@ -169,21 +201,33 @@ class ImageViewer(QGraphicsView):
         misure e testo restano nitidi invece di apparire sgranati."""
         if self._pixmap_item is None:
             return QImage()
-        rect = self.scene().sceneRect()
-        if target_width and rect.width() > 0 and target_width > rect.width():
-            scale = target_width / rect.width()
-            width = max(1, round(rect.width() * scale))
-            height = max(1, round(rect.height() * scale))
-        else:
-            width = max(1, int(rect.width()))
-            height = max(1, int(rect.height()))
-        image = QImage(width, height, QImage.Format.Format_RGB32)
-        image.fill(Qt.GlobalColor.black)
-        painter = QPainter(image)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-        self.scene().render(painter, QRectF(image.rect()), rect)
-        painter.end()
+        # i pallini di trascinamento sono un aiuto per modificare la misura, non devono
+        # comparire nell'immagine esportata: li nascondo solo per la durata del render.
+        handles = [
+            item for items in self._measurement_items.values() for item in items
+            if isinstance(item, MeasurementHandleItem)
+        ]
+        for handle in handles:
+            handle.setVisible(False)
+        try:
+            rect = self.scene().sceneRect()
+            if target_width and rect.width() > 0 and target_width > rect.width():
+                scale = target_width / rect.width()
+                width = max(1, round(rect.width() * scale))
+                height = max(1, round(rect.height() * scale))
+            else:
+                width = max(1, int(rect.width()))
+                height = max(1, int(rect.height()))
+            image = QImage(width, height, QImage.Format.Format_RGB32)
+            image.fill(Qt.GlobalColor.black)
+            painter = QPainter(image)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            self.scene().render(painter, QRectF(image.rect()), rect)
+            painter.end()
+        finally:
+            for handle in handles:
+                handle.setVisible(True)
         return image
 
     # ------------------------------------------------------------ measurements
@@ -237,6 +281,12 @@ class ImageViewer(QGraphicsView):
         u8 = image_processing.apply_window(self._array, self._wc, self._ww)
         if self._invert:
             u8 = 255 - u8
+        if self._active_filter is not None:
+            try:
+                filtered = self._active_filter.apply_fn(u8, **self._active_filter_params)
+                u8 = np.clip(np.asarray(filtered), 0, 255).astype(np.uint8)
+            except Exception:
+                pass  # un plugin difettoso non deve bloccare la visualizzazione
         qimg = image_processing.to_qimage(u8)
         from PySide6.QtGui import QPixmap
 
@@ -262,6 +312,15 @@ class ImageViewer(QGraphicsView):
         if self._array is None:
             return super().mousePressEvent(event)
         if event.button() == Qt.MouseButton.LeftButton:
+            item = self.itemAt(event.position().toPoint())
+            if isinstance(item, _DRAGGABLE_ITEM_TYPES):
+                # clic su una misura/annotazione gia' inserita: lascia che sia l'oggetto
+                # sotto il cursore a gestire il trascinamento (sposta/ridimensiona),
+                # qualunque sia lo strumento attivo - altrimenti con "Annotazione" o
+                # "Distanza"/"Area" ancora selezionati il clic ne crea una nuova invece
+                # di spostare quella esistente.
+                super().mousePressEvent(event)
+                return
             if self._tool == Tool.NAVIGATE:
                 self._panning = True
                 self._last_pos = event.position()
@@ -298,9 +357,15 @@ class ImageViewer(QGraphicsView):
 
     def mouseReleaseEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
+            was_panning = self._panning
             self._panning = False
             if self._measure_start is not None:
                 self._finish_measurement()
+                return
+            if not was_panning:
+                # non stavamo facendo pan: l'evento puo' essere per un oggetto che si
+                # stava trascinando (misura/annotazione), lascialo terminare il drag
+                super().mouseReleaseEvent(event)
             return
         if event.button() == Qt.MouseButton.RightButton:
             self._windowing = False
@@ -315,9 +380,52 @@ class ImageViewer(QGraphicsView):
             return
         super().mouseReleaseEvent(event)
 
+    # ------------------------------------------------------------ callback di modifica
+    def _on_measurement_changed(self, measurement_id: str, text: str, points: list) -> None:
+        for m in self._measurements:
+            if m.id == measurement_id:
+                m.text = text
+                m.points = points
+                break
+        self.measurements_changed.emit()
+
+    def _on_annotation_marker_moved(self, measurement_id: str, pos: QPointF) -> None:
+        for m in self._measurements:
+            if m.id == measurement_id:
+                m.points = [(pos.x(), pos.y())]
+                break
+
+    def _on_annotation_label_moved(self, measurement_id: str, pos: QPointF) -> None:
+        for m in self._measurements:
+            if m.id == measurement_id:
+                m.label_pos = (pos.x(), pos.y())
+                break
+
+    def _edit_annotation_text(self, measurement_id: str) -> None:
+        current_text = ""
+        for m in self._measurements:
+            if m.id == measurement_id:
+                current_text = m.text
+                break
+        new_text, ok = QInputDialog.getText(
+            self, tr("Modifica annotazione"), tr("Testo dell'annotazione:"), text=current_text
+        )
+        if not ok or not new_text.strip():
+            return
+        new_text = new_text.strip()
+        for m in self._measurements:
+            if m.id == measurement_id:
+                m.text = new_text
+                break
+        for item in self._measurement_items.get(measurement_id, []):
+            if isinstance(item, AnnotationLabelItem):
+                item.setText(new_text)
+                break
+        self.measurements_changed.emit()
+
     # ------------------------------------------------------------ annotazioni
     def _place_annotation(self, view_pos: QPointF) -> None:
-        text, ok = QInputDialog.getText(self, "Annotazione", "Testo dell'annotazione:")
+        text, ok = QInputDialog.getText(self, tr("Annotazione"), tr("Testo dell'annotazione:"))
         if not ok or not text.strip():
             return
         scene_pos = self.mapToScene(view_pos.toPoint())
@@ -327,16 +435,22 @@ class ImageViewer(QGraphicsView):
             text=text.strip(),
             points=[(scene_pos.x(), scene_pos.y())],
         )
-        marker = QGraphicsEllipseItem(scene_pos.x() - 4, scene_pos.y() - 4, 8, 8)
-        marker.setPen(_pen_for(measurement.color))
-        marker.setBrush(QColor(measurement.color))
+        self._measurements.append(measurement)
+        label_pos = QPointF(scene_pos.x() + 8, scene_pos.y() - 10)
+        measurement.label_pos = (label_pos.x(), label_pos.y())
+        measurement_id = measurement.id
+        marker = AnnotationMarkerItem(
+            scene_pos, measurement.color,
+            lambda pos: self._on_annotation_marker_moved(measurement_id, pos),
+        )
+        label = AnnotationLabelItem(
+            measurement.text, label_pos, measurement.color,
+            lambda pos: self._on_annotation_label_moved(measurement_id, pos),
+            lambda: self._edit_annotation_text(measurement_id),
+        )
         self.scene().addItem(marker)
-        label = QGraphicsSimpleTextItem(measurement.text)
-        label.setBrush(QColor(measurement.color))
-        label.setPos(scene_pos.x() + 8, scene_pos.y() - 10)
         self.scene().addItem(label)
         self._measurement_items[measurement.id] = [marker, label]
-        self._measurements.append(measurement)
         self.measurements_changed.emit()
 
     # ------------------------------------------------------------ measurements
@@ -372,16 +486,35 @@ class ImageViewer(QGraphicsView):
 
     def _finish_measurement(self) -> None:
         text = self._measure_text_item.text() if self._measure_text_item else ""
+        is_distance = self._tool == Tool.DISTANCE
+        final_p1 = final_p2 = None
         if self._measure_item is not None and text:
-            kind = "distance" if self._tool == Tool.DISTANCE else "area"
-            measurement = Measurement(kind=kind, color=self._current_color, text=text)
-            self._measurement_items[measurement.id] = [self._measure_item, self._measure_text_item]
-            self._measurements.append(measurement)
-            self.measurements_changed.emit()
-        elif self._measure_item is not None:
+            if is_distance:
+                line = self._measure_item.line()
+                final_p1, final_p2 = line.p1(), line.p2()
+            else:
+                rect = self._measure_item.rect()
+                final_p1, final_p2 = rect.topLeft(), rect.bottomRight()
+        # rimuove gli oggetti temporanei usati solo per l'anteprima durante il trascinamento
+        if self._measure_item is not None:
             self.scene().removeItem(self._measure_item)
-            if self._measure_text_item is not None:
-                self.scene().removeItem(self._measure_text_item)
+        if self._measure_text_item is not None:
+            self.scene().removeItem(self._measure_text_item)
+        if final_p1 is not None:
+            kind = "distance" if is_distance else "area"
+            measurement = Measurement(kind=kind, color=self._current_color)
+            self._measurements.append(measurement)
+            measurement_id = measurement.id
+            on_change = lambda t, pts: self._on_measurement_changed(measurement_id, t, pts)
+            if is_distance:
+                item = DistanceMeasurementItem(final_p1, final_p2, self._current_color, self._format_distance, on_change)
+            else:
+                item = AreaMeasurementItem(final_p1, final_p2, self._current_color, self._format_area, on_change)
+            for it in item.all_items():
+                self.scene().addItem(it)
+            self._measurement_items[measurement.id] = item.all_items()
+            text = measurement.text
+            self.measurements_changed.emit()
         self.measurement_made.emit(text)
         self._measure_start = None
         self._measure_item = None

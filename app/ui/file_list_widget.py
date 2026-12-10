@@ -9,6 +9,8 @@ from PySide6.QtCore import QModelIndex, QSize, QSortFilterProxyModel, Qt, Signal
 from PySide6.QtGui import QFont, QIcon, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QLabel, QMenu, QTreeView, QVBoxLayout, QWidget
 
+from app.core import i18n
+from app.core.i18n import tr
 from app.models.series import DicomSeries
 from app.ui import icons
 
@@ -148,7 +150,10 @@ class FileListWidget(QWidget):
         n_studies = len(self._study_uids)
         n_series = len(self._series_items)
         if n_series == 0:
-            self.summary_label.setText("Nessuno studio caricato")
+            self.summary_label.setText(tr("Nessuno studio caricato"))
+        elif i18n.current_language() == "en":
+            studies_word = "study" if n_studies == 1 else "studies"
+            self.summary_label.setText(f"{n_studies} {studies_word} · {n_series} series")
         else:
             studies_word = "studio" if n_studies == 1 else "studi"
             self.summary_label.setText(f"{n_studies} {studies_word} · {n_series} serie")
@@ -159,7 +164,10 @@ class FileListWidget(QWidget):
         name = inst.display_name
         parts = [p for p in (inst.modality, inst.study_date, inst.study_description) if p]
         header = f"{name}  —  " + "  ·  ".join(parts) if parts else name
-        suffix = "1 serie" if series_count == 1 else f"{series_count} serie"
+        if i18n.current_language() == "en":
+            suffix = "1 series" if series_count == 1 else f"{series_count} series"
+        else:
+            suffix = "1 serie" if series_count == 1 else f"{series_count} serie"
         return f"{header}  ({suffix})"
 
     @staticmethod
@@ -206,7 +214,9 @@ class FileListWidget(QWidget):
 
         menu = QMenu(self)
         if len(series_list) == 1:
-            label = "Esporta tutte le immagini della serie in JPG..."
+            label = tr("Esporta tutte le immagini della serie in JPG...")
+        elif i18n.current_language() == "en":
+            label = f"Export all images of the {len(series_list)} selected series as JPG..."
         else:
             label = f"Esporta tutte le immagini delle {len(series_list)} serie selezionate in JPG..."
         export_action = menu.addAction(icons.bulk_export_icon(), label)

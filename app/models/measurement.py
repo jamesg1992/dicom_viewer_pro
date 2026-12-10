@@ -11,6 +11,7 @@ class Measurement:
     color: str
     text: str = ""
     points: list = field(default_factory=list)  # coordinate scena: (x, y)
+    label_pos: tuple | None = None  # posizione del testo (solo annotazioni), coordinate scena
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
 
     @property

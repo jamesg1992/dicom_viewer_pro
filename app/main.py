@@ -5,6 +5,7 @@ import sys
 
 from PySide6.QtWidgets import QApplication
 
+from app.core import i18n
 from app.core.settings import AppSettings
 from app.ui import icons
 from app.ui.main_window import MainWindow
@@ -30,7 +31,9 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("DICOM Viewer Pro")
     app.setWindowIcon(icons.app_icon())
-    apply_theme(app, AppSettings().theme)
+    settings = AppSettings()
+    i18n.set_language(settings.language)
+    apply_theme(app, settings.theme)
     window = MainWindow()
     window.show()
     return app.exec()
