@@ -8,6 +8,8 @@
 
 Modern DICOM viewer for Windows, rewritten from scratch on PySide6: multi-viewport layouts, editable measurement/annotation tools, DICOMweb networking, a custom filter plugin system, light/dark theme, Italian/English UI, bulk exports, professional PDF reports, and an optional AI-assisted report draft.
 
+![DICOM Viewer Pro — main viewer with a distance measurement and an annotation](assets/screenshots/main_viewer.jpg)
+
 ## Download
 Download the Windows installer (`DICOM_Viewer_Pro_Setup_x.y.z.exe`) from the **[Releases](https://github.com/jamesg1992/dicom_viewer_pro/releases)** page.
 
