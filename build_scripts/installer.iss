@@ -2,7 +2,7 @@
 ; Compila l'output di PyInstaller (dist\DICOM Viewer Pro) in un installer Windows
 ; con collegamenti nel menu Start/Desktop e disinstallazione pulita.
 #define MyAppName "DICOM Viewer Pro"
-#define MyAppVersion "2.0.0"
+#define MyAppVersion "2.1.0"
 #define MyAppPublisher "DICOM Viewer Pro"
 #define MyAppExeName "DICOM Viewer Pro.exe"
 #define MyDistDir "..\dist\DICOM Viewer Pro"

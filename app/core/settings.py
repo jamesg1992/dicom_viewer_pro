@@ -1,8 +1,12 @@
 """Preferenze persistenti dell'applicazione (file INI accanto ai dati utente, app portabile)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, QStandardPaths
+import json
 import os
+
+from PySide6.QtCore import QSettings, QStandardPaths
+
+_MAX_RECENT_FOLDERS = 10
 
 
 def _settings_path() -> str:
@@ -118,6 +122,54 @@ class AppSettings:
     @ai_api_key_gemini.setter
     def ai_api_key_gemini(self, value: str) -> None:
         self._qs.setValue("ai_api_key_gemini", value)
+
+    @property
+    def ai_model_claude(self) -> str:
+        return str(self._qs.value("ai_model_claude", ""))
+
+    @ai_model_claude.setter
+    def ai_model_claude(self, value: str) -> None:
+        self._qs.setValue("ai_model_claude", value)
+
+    @property
+    def ai_model_openai(self) -> str:
+        return str(self._qs.value("ai_model_openai", ""))
+
+    @ai_model_openai.setter
+    def ai_model_openai(self, value: str) -> None:
+        self._qs.setValue("ai_model_openai", value)
+
+    @property
+    def ai_model_gemini(self) -> str:
+        return str(self._qs.value("ai_model_gemini", ""))
+
+    @ai_model_gemini.setter
+    def ai_model_gemini(self, value: str) -> None:
+        self._qs.setValue("ai_model_gemini", value)
+
+    @property
+    def recent_folders(self) -> list[str]:
+        raw = str(self._qs.value("recent_folders", ""))
+        if not raw:
+            return []
+        try:
+            folders = json.loads(raw)
+        except ValueError:
+            return []
+        return [f for f in folders if isinstance(f, str)]
+
+    def add_recent_folder(self, path: str) -> None:
+        folders = [f for f in self.recent_folders if f != path]
+        folders.insert(0, path)
+        folders = folders[:_MAX_RECENT_FOLDERS]
+        self._qs.setValue("recent_folders", json.dumps(folders))
+
+    def remove_recent_folder(self, path: str) -> None:
+        folders = [f for f in self.recent_folders if f != path]
+        self._qs.setValue("recent_folders", json.dumps(folders))
+
+    def clear_recent_folders(self) -> None:
+        self._qs.setValue("recent_folders", json.dumps([]))
 
     def sync(self) -> None:
         self._qs.sync()

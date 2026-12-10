@@ -10,6 +10,8 @@ import pydicom
 from pydicom.errors import InvalidDicomError
 from PySide6.QtCore import QThread, Signal
 
+from app.core.rtstruct import is_rtstruct, load_rtstruct
+
 
 @dataclass
 class DicomInstance:
@@ -32,6 +34,9 @@ class DicomInstance:
     pixel_spacing: tuple[float, float] | None = None
     window_center: float | None = None
     window_width: float | None = None
+    sop_instance_uid: str = ""
+    image_position_patient: tuple[float, float, float] | None = None
+    image_orientation_patient: tuple[float, float, float, float, float, float] | None = None
     zip_source: str | None = None
     zip_entry: str | None = None
     key: str = field(default="")
@@ -73,6 +78,15 @@ def _safe_float(value) -> float | None:
         return None
 
 
+def _safe_float_tuple(value, n: int) -> tuple | None:
+    try:
+        if value is None or len(value) != n:
+            return None
+        return tuple(float(v) for v in value)
+    except Exception:
+        return None
+
+
 def _dataset_to_instance(ds: pydicom.Dataset, path: str, zip_source: str | None, zip_entry: str | None) -> DicomInstance:
     name = str(ds.get("PatientName", "")) if ds.get("PatientName") is not None else ""
     return DicomInstance(
@@ -95,6 +109,9 @@ def _dataset_to_instance(ds: pydicom.Dataset, path: str, zip_source: str | None,
         pixel_spacing=_safe_float_pair(ds.get("PixelSpacing")),
         window_center=_safe_float(ds.get("WindowCenter")),
         window_width=_safe_float(ds.get("WindowWidth")),
+        sop_instance_uid=str(ds.get("SOPInstanceUID", "")),
+        image_position_patient=_safe_float_tuple(ds.get("ImagePositionPatient"), 3),
+        image_orientation_patient=_safe_float_tuple(ds.get("ImageOrientationPatient"), 6),
         zip_source=zip_source,
         zip_entry=zip_entry,
     )
@@ -123,6 +140,7 @@ class ScanThread(QThread):
     """Scansiona file/cartelle/zip in background ed emette ogni istanza DICOM trovata."""
 
     instance_found = Signal(object)
+    rtstruct_found = Signal(object)  # RTStructureSet
     progress = Signal(int, int)
     finished_scan = Signal(int)
 
@@ -148,8 +166,15 @@ class ScanThread(QThread):
                     ds = pydicom.dcmread(io.BytesIO(data), stop_before_pixels=True, force=True)
                 else:
                     ds = pydicom.dcmread(path, stop_before_pixels=True, force=True)
-                if "SOPClassUID" not in ds and "pixel_array" not in dir(ds):
-                    pass
+                modality = str(ds.get("Modality", ""))
+                sop_class_uid = str(ds.get("SOPClassUID", ""))
+                if is_rtstruct(modality, sop_class_uid):
+                    label = path if zip_source is None else f"{os.path.basename(zip_source)}:{zip_entry}"
+                    structure_set = load_rtstruct(ds, label)
+                    if structure_set.rois:
+                        self.rtstruct_found.emit(structure_set)
+                        found += 1
+                    continue
                 instance = _dataset_to_instance(ds, path, zip_source, zip_entry)
                 self.instance_found.emit(instance)
                 found += 1

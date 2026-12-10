@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSlider, QVBoxLayout, QWidget
 
+from app.core import rtstruct
 from app.core.settings import AppSettings
 from app.core.workers import BackgroundJobs
 from app.models.measurement import Measurement
@@ -30,6 +31,7 @@ class ViewportWidget(QFrame):
         self._pending_reset_view = True
         self._active = False
         self._compact = False
+        self._rt_rois: list[rtstruct.RTStructROI] = []
 
         self.viewer = ImageViewer()
         self.viewer.window_changed.connect(self.window_changed)
@@ -116,6 +118,34 @@ class ViewportWidget(QFrame):
         self.viewer.set_measurement_decimals(self._settings.measurement_decimals)
         self.viewer.set_smooth_zoom(self._settings.smooth_zoom)
 
+    def set_rt_rois(self, rois: list[rtstruct.RTStructROI]) -> None:
+        """ROI visibili da sovrapporre (gia' filtrate per visibilita' da MainWindow)."""
+        self._rt_rois = rois
+        self._update_rt_overlay()
+
+    def _update_rt_overlay(self) -> None:
+        if self._series is None or not self._rt_rois:
+            self.viewer.set_rt_contours([])
+            return
+        instance, _ = self._series.instance_and_frame_for(self._frame_index)
+        sop_uid = instance.sop_instance_uid
+        contours: list[tuple[str, list[list[tuple[float, float]]], str]] = []
+        if sop_uid and instance.image_position_patient and instance.image_orientation_patient and instance.pixel_spacing:
+            for roi in self._rt_rois:
+                point_polys = roi.contours_by_sop.get(sop_uid)
+                if not point_polys:
+                    continue
+                pixel_polys = []
+                for poly in point_polys:
+                    pixel_poly = rtstruct.patient_points_to_pixel(
+                        poly, instance.image_position_patient, instance.image_orientation_patient, instance.pixel_spacing
+                    )
+                    if pixel_poly:
+                        pixel_polys.append(pixel_poly)
+                if pixel_polys:
+                    contours.append((roi.color, pixel_polys, roi.name))
+        self.viewer.set_rt_contours(contours)
+
     def _apply_filmstrip_visibility(self) -> None:
         n = self._series.frame_count if self._series is not None else 0
         show = (not self._compact) and (1 < n <= 40)
@@ -179,6 +209,7 @@ class ViewportWidget(QFrame):
         instance, _ = self._series.instance_and_frame_for(self._frame_index)
         pixel_spacing = instance.pixel_spacing
         self.viewer.set_data(float_array, wc, ww, pixel_spacing, reset_view=self._pending_reset_view)
+        self._update_rt_overlay()
         if self._settings.show_overlay:
             overlay = f"{instance.display_name}   {instance.modality}  {instance.study_date}"
             self.viewer.set_overlay_text(overlay)

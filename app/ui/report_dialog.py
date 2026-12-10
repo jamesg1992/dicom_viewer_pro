@@ -129,6 +129,11 @@ class ReportDialog(QDialog):
             "openai": self._settings.ai_api_key_openai,
             "gemini": self._settings.ai_api_key_gemini,
         }.get(provider, "")
+        model = {
+            "claude": self._settings.ai_model_claude,
+            "openai": self._settings.ai_model_openai,
+            "gemini": self._settings.ai_model_gemini,
+        }.get(provider, "").strip() or ai_assist.DEFAULT_MODELS.get(provider, "")
         if not api_key.strip():
             QMessageBox.warning(
                 self,
@@ -164,7 +169,7 @@ class ReportDialog(QDialog):
 
         self.ai_button.setEnabled(False)
         self.ai_button.setText("Generazione della bozza in corso...")
-        self._ai_thread = ai_assist.AIAssistThread(provider, api_key, context_text, images, self)
+        self._ai_thread = ai_assist.AIAssistThread(provider, api_key, model, context_text, images, self)
         self._ai_thread.succeeded.connect(self._on_ai_succeeded)
         self._ai_thread.failed.connect(self._on_ai_failed)
         self._ai_thread.finished.connect(self._on_ai_finished)

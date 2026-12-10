@@ -127,15 +127,24 @@ class SettingsDialog(QDialog):
         self.ai_key_claude.setPlaceholderText("Chiave API Anthropic (Claude)")
         form.addRow("Chiave API Claude", self.ai_key_claude)
 
+        self.ai_model_claude = self._make_model_combo(ai_assist.MODEL_PRESETS["claude"], settings.ai_model_claude)
+        form.addRow("Modello Claude", self.ai_model_claude)
+
         self.ai_key_openai = QLineEdit(settings.ai_api_key_openai)
         self.ai_key_openai.setEchoMode(QLineEdit.EchoMode.Password)
         self.ai_key_openai.setPlaceholderText("Chiave API OpenAI (ChatGPT)")
         form.addRow("Chiave API ChatGPT", self.ai_key_openai)
 
+        self.ai_model_openai = self._make_model_combo(ai_assist.MODEL_PRESETS["openai"], settings.ai_model_openai)
+        form.addRow("Modello ChatGPT", self.ai_model_openai)
+
         self.ai_key_gemini = QLineEdit(settings.ai_api_key_gemini)
         self.ai_key_gemini.setEchoMode(QLineEdit.EchoMode.Password)
         self.ai_key_gemini.setPlaceholderText("Chiave API Google (Gemini)")
         form.addRow("Chiave API Gemini", self.ai_key_gemini)
+
+        self.ai_model_gemini = self._make_model_combo(ai_assist.MODEL_PRESETS["gemini"], settings.ai_model_gemini)
+        form.addRow("Modello Gemini", self.ai_model_gemini)
 
         self._ai_form = form
         self._ai_key_rows = {
@@ -143,14 +152,39 @@ class SettingsDialog(QDialog):
             "openai": self.ai_key_openai,
             "gemini": self.ai_key_gemini,
         }
+        self._ai_model_rows = {
+            "claude": self.ai_model_claude,
+            "openai": self.ai_model_openai,
+            "gemini": self.ai_model_gemini,
+        }
         self.ai_provider_combo.currentIndexChanged.connect(self._update_ai_key_visibility)
         self._update_ai_key_visibility()
 
         return group
 
+    def _make_model_combo(self, presets: list[str], current_value: str) -> QComboBox:
+        """Combo modificabile: propone alcuni modelli noti, ma il provider ne rilascia
+        spesso di nuovi, quindi l'utente puo' sempre digitare un nome di modello diverso."""
+        combo = QComboBox()
+        combo.setEditable(True)
+        combo.addItems(presets)
+        value = current_value.strip() or (presets[0] if presets else "")
+        idx = combo.findText(value)
+        if idx >= 0:
+            combo.setCurrentIndex(idx)
+        else:
+            combo.setEditText(value)
+        return combo
+
     def _update_ai_key_visibility(self) -> None:
         selected = self.ai_provider_combo.currentData()
         for provider, field in self._ai_key_rows.items():
+            visible = provider == selected
+            field.setVisible(visible)
+            label = self._ai_form.labelForField(field)
+            if label is not None:
+                label.setVisible(visible)
+        for provider, field in self._ai_model_rows.items():
             visible = provider == selected
             field.setVisible(visible)
             label = self._ai_form.labelForField(field)
@@ -176,5 +210,8 @@ class SettingsDialog(QDialog):
         self._settings.ai_api_key_claude = self.ai_key_claude.text().strip()
         self._settings.ai_api_key_openai = self.ai_key_openai.text().strip()
         self._settings.ai_api_key_gemini = self.ai_key_gemini.text().strip()
+        self._settings.ai_model_claude = self.ai_model_claude.currentText().strip()
+        self._settings.ai_model_openai = self.ai_model_openai.currentText().strip()
+        self._settings.ai_model_gemini = self.ai_model_gemini.currentText().strip()
         self._settings.sync()
         self.accept()

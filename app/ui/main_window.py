@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from app.core.bulk_export import BulkExportThread, MultiSeriesBulkExportThread
 from app.core.dicom_loader import ScanThread
+from app.core.rtstruct import RTStructROI, RTStructureSet
 from app.core.workers import BackgroundJobs
 from app.core import exporters, naming
 from app.core.settings import AppSettings
@@ -61,6 +62,8 @@ class MainWindow(QMainWindow):
         self._multi_bulk_thread: MultiSeriesBulkExportThread | None = None
         self._series_registry: dict[str, DicomSeries] = {}
         self._icon_actions: list[tuple[QAction, Callable[[], object]]] = []
+        self._rt_structure_sets: list[RTStructureSet] = []
+        self._rt_visible: dict[int, bool] = {}  # id(roi) -> visibile
 
         icons.set_icon_color(self._settings.theme)
 
@@ -119,6 +122,17 @@ class MainWindow(QMainWindow):
         measurements_dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, measurements_dock)
 
+        self.rt_structures_list = QListWidget()
+        self.rt_structures_list.setIconSize(QSize(14, 14))
+        self.rt_structures_list.itemChanged.connect(self._on_rt_item_changed)
+        self._set_rt_list_placeholder()
+        rt_dock = QDockWidget("Strutture RT")
+        rt_dock.setWidget(self.rt_structures_list)
+        rt_dock.setFeatures(QDockWidget.DockWidgetFeature.NoDockWidgetFeatures)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, rt_dock)
+        self.tabifyDockWidget(measurements_dock, rt_dock)
+        measurements_dock.raise_()
+
         filters_dock.setMinimumWidth(260)
         list_dock.setMinimumWidth(260)
         info_dock.setMinimumWidth(240)
@@ -155,10 +169,17 @@ class MainWindow(QMainWindow):
         file_menu.addAction(open_file)
         file_menu.addAction(open_folder)
         file_menu.addAction(open_zip)
+
+        self.recent_menu = QMenu("Apri recenti", self)
+        file_menu.addMenu(self.recent_menu)
+        self._rebuild_recent_menu()
+
         file_menu.addSeparator()
 
         export_jpg = self._make_action(icons.export_icon, "Esporta immagine in JPG...")
         export_jpg.triggered.connect(self._export_jpg)
+        export_png = self._make_action(icons.export_icon, "Esporta immagine in PNG (con misure)...")
+        export_png.triggered.connect(self._export_png)
         export_dicom = self._make_action(icons.export_icon, "Esporta in DICOM...")
         export_dicom.triggered.connect(self._export_dicom)
         create_report = self._make_action(icons.export_icon, "Crea referto...")
@@ -166,6 +187,7 @@ class MainWindow(QMainWindow):
         export_bulk = self._make_action(icons.bulk_export_icon, "Esporta tutte le immagini della serie in JPG...")
         export_bulk.triggered.connect(self._export_bulk_jpg)
         file_menu.addAction(export_jpg)
+        file_menu.addAction(export_png)
         file_menu.addAction(export_bulk)
         file_menu.addAction(export_dicom)
         file_menu.addAction(create_report)
@@ -289,6 +311,7 @@ class MainWindow(QMainWindow):
         self.viewports.set_layout_grid(rows, cols)
         for vp in self.viewports.all_viewports():
             self._wire_viewport(vp)
+        self._apply_rt_overlay_to_all_viewports()
         self._update_info_panel(self.viewports.active())
 
     def _wire_viewport(self, vp: ViewportWidget | None) -> None:
@@ -308,6 +331,10 @@ class MainWindow(QMainWindow):
         export_jpg = menu.addAction(icons.export_icon(), "Esporta immagine in JPG...")
         export_jpg.setEnabled(has_series)
         export_jpg.triggered.connect(self._export_jpg)
+
+        export_png = menu.addAction(icons.export_icon(), "Esporta immagine in PNG (con misure)...")
+        export_png.setEnabled(has_series)
+        export_png.triggered.connect(self._export_png)
 
         export_bulk = menu.addAction(icons.bulk_export_icon(), "Esporta tutte le immagini della serie in JPG...")
         export_bulk.setEnabled(has_series)
@@ -407,7 +434,41 @@ class MainWindow(QMainWindow):
     def _open_folder(self) -> None:
         path = QFileDialog.getExistingDirectory(self, "Apri cartella")
         if path:
-            self._start_scan([path])
+            self._open_folder_path(path)
+
+    def _open_folder_path(self, path: str) -> None:
+        self._settings.add_recent_folder(path)
+        self._settings.sync()
+        self._rebuild_recent_menu()
+        self._start_scan([path])
+
+    def _rebuild_recent_menu(self) -> None:
+        self.recent_menu.clear()
+        folders = self._settings.recent_folders
+        if not folders:
+            empty = self.recent_menu.addAction("(nessuna cartella recente)")
+            empty.setEnabled(False)
+        else:
+            for path in folders:
+                action = self.recent_menu.addAction(path)
+                action.triggered.connect(lambda checked=False, p=path: self._open_recent_folder(p))
+            self.recent_menu.addSeparator()
+            clear_action = self.recent_menu.addAction("Svuota elenco")
+            clear_action.triggered.connect(self._clear_recent_folders)
+
+    def _open_recent_folder(self, path: str) -> None:
+        if not os.path.isdir(path):
+            QMessageBox.warning(self, "Apri recenti", f"La cartella non e' piu' disponibile:\n{path}")
+            self._settings.remove_recent_folder(path)
+            self._settings.sync()
+            self._rebuild_recent_menu()
+            return
+        self._open_folder_path(path)
+
+    def _clear_recent_folders(self) -> None:
+        self._settings.clear_recent_folders()
+        self._settings.sync()
+        self._rebuild_recent_menu()
 
     def _open_zip(self) -> None:
         path, _ = QFileDialog.getOpenFileName(self, "Apri archivio ZIP", filter="Archivi ZIP (*.zip)")
@@ -421,11 +482,16 @@ class MainWindow(QMainWindow):
 
         self.file_list.clear()
         self._series_registry = {}
+        self._rt_structure_sets = []
+        self._rt_visible = {}
+        self._set_rt_list_placeholder()
+        self._apply_rt_overlay_to_all_viewports()
         self.progress_bar.setVisible(True)
         self.progress_bar.setValue(0)
 
         self._scan_thread = ScanThread(paths, self)
         self._scan_thread.instance_found.connect(self._on_instance_found)
+        self._scan_thread.rtstruct_found.connect(self._on_rtstruct_found)
         self._scan_thread.progress.connect(self._on_scan_progress)
         self._scan_thread.finished_scan.connect(self._on_scan_finished)
         self._scan_thread.start()
@@ -445,6 +511,62 @@ class MainWindow(QMainWindow):
     def _on_scan_finished(self, found: int) -> None:
         self.progress_bar.setVisible(False)
         self.statusBar().showMessage(f"Trovate {found} immagini DICOM.", 5000)
+
+    # ------------------------------------------------------------- strutture RT
+    def _set_rt_list_placeholder(self) -> None:
+        self.rt_structures_list.blockSignals(True)
+        self.rt_structures_list.clear()
+        item = QListWidgetItem("(nessuna struttura RT caricata)")
+        item.setFlags(Qt.ItemFlag.NoItemFlags)
+        self.rt_structures_list.addItem(item)
+        self.rt_structures_list.blockSignals(False)
+
+    def _on_rtstruct_found(self, structure_set: RTStructureSet) -> None:
+        self._rt_structure_sets.append(structure_set)
+        for roi in structure_set.rois:
+            self._rt_visible[id(roi)] = True
+        self._rebuild_rt_structures_list()
+        self._apply_rt_overlay_to_all_viewports()
+        self.statusBar().showMessage(
+            f"Strutture RT caricate da {structure_set.source_label}: {len(structure_set.rois)} ROI.", 5000
+        )
+
+    def _rebuild_rt_structures_list(self) -> None:
+        self.rt_structures_list.blockSignals(True)
+        self.rt_structures_list.clear()
+        any_roi = False
+        for structure_set in self._rt_structure_sets:
+            for roi in structure_set.rois:
+                any_roi = True
+                item = QListWidgetItem(icons.color_swatch_icon(roi.color), roi.name)
+                item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+                check = Qt.CheckState.Checked if self._rt_visible.get(id(roi), True) else Qt.CheckState.Unchecked
+                item.setCheckState(check)
+                item.setData(Qt.ItemDataRole.UserRole, id(roi))
+                self.rt_structures_list.addItem(item)
+        self.rt_structures_list.blockSignals(False)
+        if not any_roi:
+            self._set_rt_list_placeholder()
+
+    def _on_rt_item_changed(self, item: QListWidgetItem) -> None:
+        roi_id = item.data(Qt.ItemDataRole.UserRole)
+        if roi_id is None:
+            return
+        self._rt_visible[roi_id] = item.checkState() == Qt.CheckState.Checked
+        self._apply_rt_overlay_to_all_viewports()
+
+    def _visible_rt_rois(self) -> list[RTStructROI]:
+        rois: list[RTStructROI] = []
+        for structure_set in self._rt_structure_sets:
+            for roi in structure_set.rois:
+                if self._rt_visible.get(id(roi), True):
+                    rois.append(roi)
+        return rois
+
+    def _apply_rt_overlay_to_all_viewports(self) -> None:
+        visible_rois = self._visible_rt_rois()
+        for vp in self.viewports.all_viewports():
+            vp.set_rt_rois(visible_rois)
 
     # ----------------------------------------------------------- thumbnails
     def _on_thumbnail_ready(self, key: str, pixmap) -> None:
@@ -496,6 +618,20 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(self, "Esporta JPG", suggested, "Immagini JPG (*.jpg)")
         if path:
             image.save(path, "JPG", quality=92)
+            self.statusBar().showMessage(f"Esportato: {path}", 5000)
+
+    def _export_png(self) -> None:
+        vp = self.viewports.active()
+        if vp is None or vp.current_series is None:
+            return
+        image = vp.viewer.render_flat_image()
+        if image.isNull():
+            return
+        instance, _ = vp.current_series.instance_and_frame_for(vp.current_frame_index)
+        suggested = os.path.join(self._settings.export_dir or "", f"{naming.suggest_basename(instance, vp.current_frame_index)}.png")
+        path, _ = QFileDialog.getSaveFileName(self, "Esporta PNG", suggested, "Immagini PNG (*.png)")
+        if path:
+            image.save(path, "PNG")
             self.statusBar().showMessage(f"Esportato: {path}", 5000)
 
     def _export_dicom(self) -> None:

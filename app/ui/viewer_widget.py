@@ -6,11 +6,12 @@ from enum import Enum
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QWheelEvent
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPolygonF, QWheelEvent
 from PySide6.QtWidgets import (
     QGraphicsEllipseItem,
     QGraphicsLineItem,
     QGraphicsPixmapItem,
+    QGraphicsPolygonItem,
     QGraphicsRectItem,
     QGraphicsScene,
     QGraphicsSimpleTextItem,
@@ -69,6 +70,7 @@ class ImageViewer(QGraphicsView):
 
         self._measurements: list[Measurement] = []
         self._measurement_items: dict[str, list] = {}
+        self._rt_items: list = []
 
         self._panning = False
         self._windowing = False
@@ -203,6 +205,30 @@ class ImageViewer(QGraphicsView):
                 self.scene().removeItem(item)
         self._measurements = [m for m in self._measurements if m.id != measurement_id]
         self.measurements_changed.emit()
+
+    # ------------------------------------------------------------ strutture RT
+    def set_rt_contours(self, contours: list[tuple[str, list[list[tuple[float, float]]], str]]) -> None:
+        """Disegna i contorni delle strutture RT (ROI) per la slice corrente.
+        contours: lista di (colore_hex, lista_di_poligoni, nome_roi); ogni poligono e'
+        una lista di punti (x, y) gia' in coordinate pixel dell'immagine."""
+        for item in self._rt_items:
+            self.scene().removeItem(item)
+        self._rt_items = []
+        for color, polygons, name in contours:
+            pen = QPen(QColor(color))
+            pen.setWidthF(0)
+            pen.setCosmetic(True)
+            for points in polygons:
+                if len(points) < 2:
+                    continue
+                polygon = QPolygonF([QPointF(x, y) for x, y in points])
+                item = QGraphicsPolygonItem(polygon)
+                item.setPen(pen)
+                item.setBrush(Qt.BrushStyle.NoBrush)
+                item.setToolTip(name)
+                item.setZValue(5)
+                self.scene().addItem(item)
+                self._rt_items.append(item)
 
     # ---------------------------------------------------------------- render
     def _redraw(self, reset_view: bool) -> None:

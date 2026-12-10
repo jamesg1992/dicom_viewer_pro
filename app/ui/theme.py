@@ -112,6 +112,14 @@ QComboBox::drop-down {
     border: none;
     width: 20px;
 }
+QComboBox::down-arrow {
+    width: 0;
+    height: 0;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid #9aa2b1;
+    margin-right: 6px;
+}
 QPushButton {
     background: #2a2d36;
     border: 1px solid #3a3e4a;

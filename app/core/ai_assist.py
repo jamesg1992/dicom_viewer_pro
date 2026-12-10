@@ -20,6 +20,17 @@ PROVIDERS = {
     "gemini": "Gemini (Google)",
 }
 
+# Modelli proposti per servizio: solo suggerimenti (il campo nelle Preferenze resta
+# modificabile), perche' ogni provider ne rilascia di nuovi spesso e la lista
+# invecchierebbe comunque.
+MODEL_PRESETS = {
+    "claude": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5", "claude-fable-5-2"],
+    "openai": ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.1"],
+    "gemini": ["gemini-3.5-flash", "gemini-3.1-pro-preview", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"],
+}
+
+DEFAULT_MODELS = {provider: models[0] for provider, models in MODEL_PRESETS.items()}
+
 _SYSTEM_PROMPT = (
     "Sei un assistente che aiuta un veterinario a redigere la BOZZA delle osservazioni "
     "di un referto di un esame diagnostico per immagini (radiologia/ecografia/TC veterinaria). "
@@ -50,22 +61,23 @@ def _image_to_b64(image: QImage) -> str:
     return base64.b64encode(_image_to_jpeg_bytes(image)).decode("ascii")
 
 
-def generate_draft(provider: str, api_key: str, context_text: str, images: list[QImage]) -> str:
-    """Invia il contesto testuale e le immagini al provider scelto, restituisce il testo della bozza."""
+def generate_draft(provider: str, api_key: str, model: str, context_text: str, images: list[QImage]) -> str:
+    """Invia il contesto testuale e le immagini al provider/modello scelto, restituisce il testo della bozza."""
     if not api_key.strip():
         raise AIAssistError(
             "Manca la chiave API per questo servizio. Impostala in Impostazioni > Preferenze."
         )
+    model = model.strip() or DEFAULT_MODELS.get(provider, "")
     if provider == "claude":
-        return _call_claude(api_key, context_text, images)
+        return _call_claude(api_key, model, context_text, images)
     if provider == "openai":
-        return _call_openai(api_key, context_text, images)
+        return _call_openai(api_key, model, context_text, images)
     if provider == "gemini":
-        return _call_gemini(api_key, context_text, images)
+        return _call_gemini(api_key, model, context_text, images)
     raise AIAssistError(f"Servizio AI sconosciuto: {provider}")
 
 
-def _call_claude(api_key: str, context_text: str, images: list[QImage]) -> str:
+def _call_claude(api_key: str, model: str, context_text: str, images: list[QImage]) -> str:
     content: list[dict] = [{"type": "text", "text": context_text}]
     for image in images:
         content.append(
@@ -79,7 +91,7 @@ def _call_claude(api_key: str, context_text: str, images: list[QImage]) -> str:
             }
         )
     body = {
-        "model": "claude-sonnet-5-5",
+        "model": model,
         "max_tokens": 1024,
         "system": _SYSTEM_PROMPT,
         "messages": [{"role": "user", "content": content}],
@@ -107,7 +119,7 @@ def _call_claude(api_key: str, context_text: str, images: list[QImage]) -> str:
     return text
 
 
-def _call_openai(api_key: str, context_text: str, images: list[QImage]) -> str:
+def _call_openai(api_key: str, model: str, context_text: str, images: list[QImage]) -> str:
     content: list[dict] = [{"type": "input_text", "text": context_text}]
     for image in images:
         content.append(
@@ -117,7 +129,7 @@ def _call_openai(api_key: str, context_text: str, images: list[QImage]) -> str:
             }
         )
     body = {
-        "model": "gpt-5",
+        "model": model,
         "instructions": _SYSTEM_PROMPT,
         "input": [{"role": "user", "content": content}],
     }
@@ -146,7 +158,7 @@ def _call_openai(api_key: str, context_text: str, images: list[QImage]) -> str:
     return text
 
 
-def _call_gemini(api_key: str, context_text: str, images: list[QImage]) -> str:
+def _call_gemini(api_key: str, model: str, context_text: str, images: list[QImage]) -> str:
     parts: list[dict] = [{"text": context_text}]
     for image in images:
         parts.append({"inline_data": {"mime_type": "image/jpeg", "data": _image_to_b64(image)}})
@@ -154,7 +166,7 @@ def _call_gemini(api_key: str, context_text: str, images: list[QImage]) -> str:
         "system_instruction": {"parts": [{"text": _SYSTEM_PROMPT}]},
         "contents": [{"role": "user", "parts": parts}],
     }
-    url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     try:
         response = requests.post(
             url,
@@ -189,16 +201,17 @@ class AIAssistThread(QThread):
     succeeded = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, provider: str, api_key: str, context_text: str, images: list[QImage], parent=None) -> None:
+    def __init__(self, provider: str, api_key: str, model: str, context_text: str, images: list[QImage], parent=None) -> None:
         super().__init__(parent)
         self._provider = provider
         self._api_key = api_key
+        self._model = model
         self._context_text = context_text
         self._images = images
 
     def run(self) -> None:
         try:
-            text = generate_draft(self._provider, self._api_key, self._context_text, self._images)
+            text = generate_draft(self._provider, self._api_key, self._model, self._context_text, self._images)
         except AIAssistError as exc:
             self.failed.emit(str(exc))
         except Exception as exc:  # protezione extra: mai far sparire il thread in silenzio
