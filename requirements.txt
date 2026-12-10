@@ -1,0 +1,6 @@
+PySide6
+pydicom
+numpy
+Pillow
+fpdf2
+requests
