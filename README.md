@@ -11,7 +11,9 @@ Modern DICOM viewer for Windows, rewritten from scratch on PySide6: multi-viewpo
 ![DICOM Viewer Pro — main viewer with a distance measurement and an annotation](assets/screenshots/main_viewer.jpg)
 
 ## Download
-Download the Windows installer (`DICOM_Viewer_Pro_Setup_x.y.z.exe`) from the **[Releases](https://github.com/jamesg1992/dicom_viewer_pro/releases)** page.
+Download the installer for your system from the **[Releases](https://github.com/jamesg1992/dicom_viewer_pro/releases)** page:
+- **Windows**: `DICOM_Viewer_Pro_Setup_x.y.z.exe`
+- **Linux**: `DICOM_Viewer_Pro_x.y.z-x86_64.AppImage` — make it executable (`chmod +x`) and run it, no installation needed
 
 ## Features
 - Open single DICOM files, folders, and ZIP archives, with thumbnail previews and filters by patient name, ID, study period, and modality (CT, MR, CR, DR, US, etc.)
@@ -52,6 +54,7 @@ The app can be removed cleanly at any time from Windows Settings > Apps.
 ## Roadmap
 
 ### Future Enhancements
+- macOS build (notarized `.app`/DMG)
 - Mobile viewer companion app
 
 ## Reporting Issues

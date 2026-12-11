@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DICOM Viewer Pro
+Comment=Modern DICOM viewer: measurements, annotations, DICOMweb, filter plugins, PDF reports
+Exec=AppRun
+Icon=dicom-viewer-pro
+Categories=Graphics;Viewer;Science;MedicalSoftware;
+Terminal=false

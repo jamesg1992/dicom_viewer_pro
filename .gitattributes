@@ -1,0 +1,3 @@
+build_scripts/linux/AppRun text eol=lf
+build_scripts/linux/build.sh text eol=lf
+build_scripts/linux/Dockerfile text eol=lf
